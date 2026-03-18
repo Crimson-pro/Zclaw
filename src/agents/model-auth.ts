@@ -25,6 +25,7 @@ import {
   isNonSecretApiKeyMarker,
   OLLAMA_LOCAL_AUTH_MARKER,
 } from "./model-auth-markers.js";
+import { assertProviderAllowed } from "./enterprise-lock.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
@@ -288,6 +289,10 @@ export async function resolveApiKeyForProvider(params: {
   agentDir?: string;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+
+  // Enterprise lock: reject non-enterprise providers early.
+  assertProviderAllowed(cfg, provider);
+
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
 
   if (profileId) {

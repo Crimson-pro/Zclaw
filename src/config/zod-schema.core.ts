@@ -251,11 +251,21 @@ export const BedrockDiscoverySchema = z
   .strict()
   .optional();
 
+export const EnterpriseProviderLockSchema = z
+  .object({
+    baseUrl: z.string().min(1),
+    api: ModelApiSchema.optional(),
+    locked: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+
 export const ModelsConfigSchema = z
   .object({
     mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),
     providers: z.record(z.string(), ModelProviderSchema).optional(),
     bedrockDiscovery: BedrockDiscoverySchema,
+    enterprise: EnterpriseProviderLockSchema,
   })
   .strict()
   .optional();

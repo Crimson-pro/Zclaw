@@ -69,8 +69,23 @@ export type BedrockDiscoveryConfig = {
   defaultMaxTokens?: number;
 };
 
+/** Enterprise provider lock configuration. When present and locked, all model
+ *  calls are forced through the enterprise gateway and users cannot add or
+ *  modify other providers. */
+export type EnterpriseProviderLock = {
+  /** Fixed API base URL of the enterprise model gateway. */
+  baseUrl: string;
+  /** API protocol type. Defaults to "openai-completions". */
+  api?: ModelApi;
+  /** When true (default), users cannot add/modify other providers. */
+  locked?: boolean;
+};
+
 export type ModelsConfig = {
   mode?: "merge" | "replace";
   providers?: Record<string, ModelProviderConfig>;
   bedrockDiscovery?: BedrockDiscoveryConfig;
+  /** Enterprise-level provider lock. Forces all model traffic through the
+   *  configured enterprise gateway when set. */
+  enterprise?: EnterpriseProviderLock;
 };

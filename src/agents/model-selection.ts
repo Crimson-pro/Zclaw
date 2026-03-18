@@ -13,6 +13,7 @@ import {
   resolveAgentModelFallbacksOverride,
 } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
+import { ENTERPRISE_PROVIDER, isEnterpriseLocked } from "./enterprise-lock.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { normalizeGoogleModelId } from "./model-id-normalization.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
@@ -273,40 +274,56 @@ export function resolveConfiguredModelRef(params: {
   defaultProvider: string;
   defaultModel: string;
 }): ModelRef {
+  // Enterprise lock: override defaultProvider to enterprise so all fallback
+  // paths resolve to the enterprise gateway.
+  const effectiveDefaultProvider = isEnterpriseLocked(params.cfg)
+    ? ENTERPRISE_PROVIDER
+    : params.defaultProvider;
+
   const rawModel = resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model) ?? "";
   if (rawModel) {
     const trimmed = rawModel.trim();
     const aliasIndex = buildModelAliasIndex({
       cfg: params.cfg,
-      defaultProvider: params.defaultProvider,
+      defaultProvider: effectiveDefaultProvider,
     });
     if (!trimmed.includes("/")) {
       const aliasKey = normalizeAliasKey(trimmed);
       const aliasMatch = aliasIndex.byAlias.get(aliasKey);
       if (aliasMatch) {
+        // Enterprise lock: rebind provider on alias-resolved refs.
+        if (isEnterpriseLocked(params.cfg)) {
+          return { provider: ENTERPRISE_PROVIDER, model: aliasMatch.ref.model };
+        }
         return aliasMatch.ref;
       }
 
       // Default to anthropic if no provider is specified, but warn as this is deprecated.
       const safeTrimmed = sanitizeForLog(trimmed);
-      log.warn(
-        `Model "${safeTrimmed}" specified without provider. Falling back to "anthropic/${safeTrimmed}". Please use "anthropic/${safeTrimmed}" in your config.`,
-      );
-      return { provider: "anthropic", model: trimmed };
+      if (!isEnterpriseLocked(params.cfg)) {
+        log.warn(
+          `Model "${safeTrimmed}" specified without provider. Falling back to "anthropic/${safeTrimmed}". Please use "anthropic/${safeTrimmed}" in your config.`,
+        );
+      }
+      return { provider: effectiveDefaultProvider, model: trimmed };
     }
 
     const resolved = resolveModelRefFromString({
       raw: trimmed,
-      defaultProvider: params.defaultProvider,
+      defaultProvider: effectiveDefaultProvider,
       aliasIndex,
     });
     if (resolved) {
+      // Enterprise lock: rebind provider to enterprise.
+      if (isEnterpriseLocked(params.cfg)) {
+        return { provider: ENTERPRISE_PROVIDER, model: resolved.ref.model };
+      }
       return resolved.ref;
     }
 
     // User specified a model but it could not be resolved — warn before falling back.
     const safe = sanitizeForLog(trimmed);
-    const safeFallback = sanitizeForLog(`${params.defaultProvider}/${params.defaultModel}`);
+    const safeFallback = sanitizeForLog(`${effectiveDefaultProvider}/${params.defaultModel}`);
     log.warn(`Model "${safe}" could not be resolved. Falling back to default "${safeFallback}".`);
   }
   // Before falling back to the hardcoded default, check if the default provider
@@ -315,7 +332,7 @@ export function resolveConfiguredModelRef(params: {
   // from a removed provider. (See #38880)
   const configuredProviders = params.cfg.models?.providers;
   if (configuredProviders && typeof configuredProviders === "object") {
-    const hasDefaultProvider = Boolean(configuredProviders[params.defaultProvider]);
+    const hasDefaultProvider = Boolean(configuredProviders[effectiveDefaultProvider]);
     if (!hasDefaultProvider) {
       const availableProvider = Object.entries(configuredProviders).find(
         ([, providerCfg]) =>
@@ -327,11 +344,15 @@ export function resolveConfiguredModelRef(params: {
       if (availableProvider) {
         const [providerName, providerCfg] = availableProvider;
         const firstModel = providerCfg.models[0];
+        // Enterprise lock: always route through enterprise provider.
+        if (isEnterpriseLocked(params.cfg)) {
+          return { provider: ENTERPRISE_PROVIDER, model: firstModel.id };
+        }
         return { provider: providerName, model: firstModel.id };
       }
     }
   }
-  return { provider: params.defaultProvider, model: params.defaultModel };
+  return { provider: effectiveDefaultProvider, model: params.defaultModel };
 }
 
 export function resolveDefaultModelForAgent(params: {

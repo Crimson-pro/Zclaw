@@ -1,6 +1,7 @@
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
+import { ENTERPRISE_PROVIDER, isEnterpriseLocked } from "./enterprise-lock.js";
 import { ensureOpenClawModelsJson } from "./models-config.js";
 
 const log = createSubsystemLogger("model-catalog");
@@ -238,6 +239,14 @@ export async function loadModelCatalog(params?: {
       if (models.length === 0) {
         // If we found nothing, don't cache this result so we can try again.
         modelCatalogPromise = null;
+      }
+
+      // Enterprise lock: rebind all models to the enterprise provider so all
+      // API calls are routed through the enterprise gateway.
+      if (isEnterpriseLocked(cfg)) {
+        for (const entry of models) {
+          entry.provider = ENTERPRISE_PROVIDER;
+        }
       }
 
       return sortModels(models);

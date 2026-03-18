@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import JSON5 from "json5";
+import { checkConfigSetAllowed } from "../agents/enterprise-lock.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 import { readConfigFileSnapshot, writeConfigFile } from "../config/config.js";
 import { formatConfigIssueLines, normalizeConfigIssues } from "../config/issue-format.js";
@@ -437,6 +438,15 @@ export function registerConfigCli(program: Command) {
           strictJson: Boolean(opts.strictJson || opts.json),
         });
         const snapshot = await loadValidConfig();
+
+        // Enterprise lock: block provider modifications except apiKey.
+        const lockMessage = checkConfigSetAllowed(snapshot.config, parsedPath);
+        if (lockMessage) {
+          defaultRuntime.error(danger(lockMessage));
+          defaultRuntime.exit(1);
+          return;
+        }
+
         // Use snapshot.resolved (config after $include and ${ENV} resolution, but BEFORE runtime defaults)
         // instead of snapshot.config (runtime-merged with defaults).
         // This prevents runtime defaults from leaking into the written config file (issue #6070)
